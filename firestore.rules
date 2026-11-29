@@ -92,7 +92,14 @@ service cloud.firestore {
       // Adding users is blocked while read-only; editing/deactivating/
       // removing them is not (so access can always be revoked).
       allow create:         if (isAdmin()) && subscriptionOk();
-      allow update, delete: if isAdmin();
+      allow update:         if isAdmin()
+        // Push notifications: any signed-in user may save their OWN device token(s) and
+        // nothing else (role / regions / isActive stay admin-only).
+        || (isLoggedIn() && request.auth.uid == userId
+            && request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasOnly(['fcmToken', 'fcmTokens']));
+      allow delete:         if isAdmin();
     }
 
     // ── Regions ──────────────────────────────────────────────────

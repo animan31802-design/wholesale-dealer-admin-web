@@ -12,6 +12,7 @@ import BillingBubbles from "./BillingBubbles";
 import { SubscriptionBanner } from "./subscription/SubscriptionBanner";
 import { useSubscriptionInfo, useSubscriptionStore, useSubscriptionSync } from "../store/subscriptionStore";
 import Subscription from "../pages/Subscription";
+import { getPushState, registerWebPush, type PushState } from "../lib/pushNotifications";
 
 type NavItem = {
   path?: string;
@@ -131,6 +132,24 @@ export default function Layout() {
 
   const [reportsOpen, setReportsOpen] = useState<boolean>(false);
 
+  // ── New-order push notifications (admin + packing staff) ──────
+  // If permission was already granted, quietly (re)register this browser's token.
+  // Otherwise show an "Enable order alerts" button (needs a click for the browser prompt).
+  const canGetPush = isAdmin || isPackingStaff;
+  const [pushState, setPushState] = useState<PushState>("unsupported");
+  useEffect(() => {
+    if (!canGetPush || !user?.uid) return;
+    getPushState().then((s) => {
+      setPushState(s);
+      if (s === "granted") registerWebPush(user.uid, false).catch(() => {});
+    }).catch(() => {});
+  }, [canGetPush, user?.uid]);
+  const enableAlerts = async () => {
+    if (!user?.uid) return;
+    try { setPushState(await registerWebPush(user.uid, true)); }
+    catch { alert("Could not enable order alerts. Please try again."); }
+  };
+
   // ── Overdue badge count (admin only) ─────────────────────────
   const [overdueCount, setOverdueCount] = useState(0);
 
@@ -239,6 +258,12 @@ export default function Layout() {
               }`}>
             <span>⚙️</span> Settings
           </NavLink>
+        )}
+        {canGetPush && pushState === "default" && (
+          <button type="button" onClick={enableAlerts}
+            className="w-full flex items-center gap-3 px-3 py-2.5 text-sm text-orange-300 hover:text-white hover:bg-gray-800 rounded-lg transition-all">
+            <span>🔔</span> Enable order alerts
+          </button>
         )}
         <button type="button" onClick={handleLogout}
           className="w-full flex items-center gap-3 px-3 py-2.5 text-sm text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-all">
