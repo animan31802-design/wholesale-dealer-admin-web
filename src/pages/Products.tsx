@@ -12,6 +12,8 @@ import Pagination from "../components/Pagination";
 import { useTamilSearch } from "../utils/UseTamilSearch";
 import { useNavigate } from "react-router-dom";
 import { TamilSearchInput } from "../components/TamilSearchInput";
+import ProductPrintModal from "../components/ProductPrintModal";
+import { compareText, sortCategories, compareByCategoryThenName } from "../utils/categorySort";
 
 const UNITS: ProductUnit[] = ["Piece", "KG", "Gram", "Liter", "ML", "Box", "Packet", "Dozen", "Bag", "Bottle", "Other"];
 const GST_RATES: { label: string; value: GSTRate }[] = [
@@ -62,6 +64,7 @@ export default function Products() {
   const [sortBy, setSortBy] = useState<SortMode>("category");
   const [catFilter, setCatFilter] = useState("All");
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
   const [bulkPct, setBulkPct] = useState("");
   const [bulkLoading, setBulkLoading] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<Product | null>(null);
@@ -84,7 +87,7 @@ export default function Products() {
       const prods = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Product));
       setProducts(prods);
       const cats = [...new Set(prods.map((p) => p.category).filter(Boolean))];
-      setCategories(cats);
+      setCategories(sortCategories(cats));
       setLoading(false);
     });
     return () => unsub();
@@ -102,9 +105,9 @@ export default function Products() {
     }
     const sorted = [...list];
     switch (sortBy) {
-      case "category":     sorted.sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.name.localeCompare(b.name)); break;
-      case "AZ":           sorted.sort((a, b) => a.name.localeCompare(b.name)); break;
-      case "ZA":           sorted.sort((a, b) => b.name.localeCompare(a.name)); break;
+      case "category":     sorted.sort(compareByCategoryThenName); break;
+      case "AZ":           sorted.sort((a, b) => compareText(a.name, b.name)); break;
+      case "ZA":           sorted.sort((a, b) => compareText(b.name, a.name)); break;
       case "sellingPrice": sorted.sort((a, b) => b.sellingPrice - a.sellingPrice); break;
       case "costPrice":    sorted.sort((a, b) => b.costPrice - a.costPrice); break;
       case "stock":        sorted.sort((a, b) => a.stock - b.stock); break;
@@ -119,6 +122,11 @@ export default function Products() {
   const outOfStockCount = products.filter((p) => p.trackInventory && p.stock <= 0).length;
   const allCategories   = ["All", ...categories];
   const stockValue      = filtered.reduce((s, p) => s + (p.sellingPrice * p.stock), 0);
+  const printFilterLabel = [
+    catFilter !== "All" ? `Category: ${catFilter}` : "",
+    stockFilter === "LOW_STOCK" ? "Low stock" : stockFilter === "OUT_OF_STOCK" ? "Out of stock" : "",
+    searchQuery.trim() ? `Search: ${searchQuery.trim()}` : "",
+  ].filter(Boolean).join(" · ");
 
   // ── Cloudinary upload helpers ─────────────────────────────────────────────
   const uploadToCloudinary = async (file: File): Promise<string> => {
@@ -298,7 +306,7 @@ export default function Products() {
   const removeSlab = (i: number) => setForm({ ...form, priceSlabs: form.priceSlabs.filter((_, idx) => idx !== i) });
 
   const handleAddCategory = () => {
-    if (newCategory.trim() && !categories.includes(newCategory.trim())) setCategories([...categories, newCategory.trim()]);
+    if (newCategory.trim() && !categories.includes(newCategory.trim())) setCategories(sortCategories([...categories, newCategory.trim()]));
     setForm({ ...form, category: newCategory.trim() });
     setNewCategory(""); setShowNewCategory(false);
   };
@@ -325,6 +333,7 @@ export default function Products() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <button onClick={() => setShowPrintModal(true)} disabled={loading} className="border border-gray-300 text-gray-600 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50">🖨️ Print / PDF</button>
           {isAdmin && (
             <>
               <button onClick={() => setShowBulkModal(true)} className="border border-gray-300 text-gray-600 px-3 py-2 rounded-lg text-sm hover:bg-gray-50">📊 Bulk Price</button>
@@ -800,6 +809,10 @@ export default function Products() {
             </div>
           </div>
         </div>
+      )}
+
+      {showPrintModal && (
+        <ProductPrintModal products={filtered} isAdmin={isAdmin} filterLabel={printFilterLabel} onClose={() => setShowPrintModal(false)} />
       )}
 
       {stockModal  && (isAdmin || isPackingStaff) && <StockAdjustModal  product={stockModal}  onClose={() => setStockModal(null)}  onAdjust={handleStockAdjust} />}
