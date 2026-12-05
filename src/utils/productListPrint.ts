@@ -54,6 +54,8 @@ const esc = (s: string) =>
 // A4 at 96 dpi
 const PAGE = { portrait: { w: 794, h: 1123 }, landscape: { w: 1123, h: 794 } };
 const PAD = 32;
+const LOGO_PATH = "/ptm_logo.jpeg"; // same logo as the invoices
+const LOGO_RATIO = 309 / 337;       // height / width — html2canvas ignores object-fit
 
 async function fetchBusinessName(): Promise<string> {
   try {
@@ -74,7 +76,9 @@ function styles(orientation: "portrait" | "landscape", fontPx: number): string {
   body { font-family:'NotoTamil',Arial,sans-serif; color:#111; background:#fff; width:${w}px; }
   .page { width:${w}px; height:${h - 1}px; padding:${PAD}px; position:relative; overflow:hidden; background:#fff; page-break-after:always; }
   .page:last-child { page-break-after:auto; }
-  .head { border-bottom:2px solid #111; padding-bottom:8px; margin-bottom:10px; }
+  .head { display:flex; align-items:center; gap:12px; border-bottom:2px solid #111; padding-bottom:8px; margin-bottom:10px; }
+  .logo { display:block; width:60px; height:${Math.round(60 * LOGO_RATIO)}px; }
+  .watermark { position:absolute; z-index:2; pointer-events:none; opacity:0.08; width:420px; height:${Math.round(420 * LOGO_RATIO)}px; left:${(w - 420) / 2}px; top:${Math.round((h - 420 * LOGO_RATIO) / 2)}px; }
   .biz { font-size:18px; font-weight:700; }
   .title { font-size:13px; font-weight:700; margin-top:2px; }
   .sub { font-size:10px; color:#555; margin-top:2px; }
@@ -102,6 +106,7 @@ async function buildFrame(opts: ProductListOptions): Promise<HTMLIFrameElement> 
   const { w, h } = PAGE[opts.orientation];
   const fontPx = cols.length > 7 ? 10 : 11;
   const business = await fetchBusinessName();
+  const logoUrl = new URL(LOGO_PATH, window.location.origin).href;
   const printedOn = new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
   const totalWeight = cols.reduce((s, c) => s + c.weight, 0);
@@ -114,11 +119,11 @@ async function buildFrame(opts: ProductListOptions): Promise<HTMLIFrameElement> 
     cols.map((c) => `<th class="${c.align || ""}">${c.label}</th>`).join("") +
     `</tr></thead>`;
   const header =
-    `<div class="head">` +
+    `<div class="head"><img class="logo" src="${logoUrl}" alt=""><div>` +
     (business ? `<div class="biz">${esc(business)}</div>` : "") +
     `<div class="title">${esc(opts.title)}</div>` +
     `<div class="sub">${esc([`${opts.products.length} products`, opts.subtitle, printedOn].filter(Boolean).join("  ·  "))}</div>` +
-    `</div>`;
+    `</div></div>`;
 
   const catRow = (category: string, continued = false) =>
     `<tr class="cat"><td colspan="${cols.length + 1}">${esc(category || "Uncategorised")}${continued ? " (contd.)" : ""}</td></tr>`;
@@ -152,6 +157,8 @@ async function buildFrame(opts: ProductListOptions): Promise<HTMLIFrameElement> 
       frameDoc.fonts.load("700 11px NotoTamil", "அ"),
     ]);
     await frameDoc.fonts.ready;
+    // Wait for the logos too, so they are never missing from the print or PDF.
+    await Promise.all(Array.from(frameDoc.images).map((img) => img.decode().catch(() => {})));
   };
 
   // Pass 1: lay everything out once to measure row heights.
@@ -180,7 +187,7 @@ async function buildFrame(opts: ProductListOptions): Promise<HTMLIFrameElement> 
   });
 
   write(pages.map((pageRows, i) =>
-    `<div class="page">${i === 0 ? header : ""}<table>${colgroup}${thead}<tbody>${pageRows.join("")}</tbody></table>` +
+    `<div class="page"><img class="watermark" src="${logoUrl}" alt="">${i === 0 ? header : ""}<table>${colgroup}${thead}<tbody>${pageRows.join("")}</tbody></table>` +
     `<div class="foot"><span>${esc(opts.title)}</span><span>Page ${i + 1} of ${pages.length}</span></div></div>`
   ).join(""));
   await fontsReady();
